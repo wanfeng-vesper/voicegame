@@ -133,4 +133,17 @@ describe('半即时肉鸽战斗与 Boss 单次语音打断', () => {
     expect(b1.queueSkill('scratch')).toBe(true);
     expect(b1.queueSkill('nonexistent')).toBe(false);
   });
+
+  it('每城随机三选一覆盖美食/搞笑梗/抖音梗，且主题技能叠加生效', () => {
+    const rng = () => 0.42;
+    const opts = rewardOptionsFor(1, 0, rng);
+    expect(opts).toHaveLength(3);
+    expect(new Set(opts.map(o => o.category)).size).toBe(3);
+    expect(opts.map(o => o.category).sort()).toEqual(['douyin', 'food', 'meme']);
+    expect(rewardOptionsFor(1, 0, rng).map(o => o.id)).toEqual(opts.map(o => o.id));
+    const foodOpt = opts.find(o => o.category === 'food')!;
+    if (foodOpt.name.includes('{food}')) expect(foodOpt.name).not.toContain('{food}');
+    const buffs = applyBuff(defaultBuffs(), opts[0].id);
+    expect(JSON.stringify(buffs)).not.toBe(JSON.stringify(defaultBuffs()));
+  });
 });

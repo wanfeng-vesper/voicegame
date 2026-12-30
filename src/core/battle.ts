@@ -1,6 +1,7 @@
 import type { BattlePhase, CityConfig, Element, MonsterConfig, PetProfile, Stats } from './types';
 import { computeStats, calcDamage, isSuperEffective } from './stats';
 import { getSkillDef } from './skills';
+import { CITY_SKILL_BY_ID, rollCitySkillChoices, type CitySkillCategory } from './citySkills';
 
 export const ACTION_INTERVAL = 0.9;
 export const BOSS_CHARGE_SECONDS = 2.5;
@@ -47,6 +48,7 @@ export interface RewardOption {
   id: string;
   name: string;
   description: string;
+  category?: CitySkillCategory;
 }
 
 export function defaultBuffs(): RunBuffs {
@@ -58,18 +60,27 @@ export function defaultBuffs(): RunBuffs {
 
 export function applyBuff(buffs: RunBuffs, id: string): RunBuffs {
   const def = BUFF_POOL.find(b => b.id === id);
-  if (!def) return buffs;
-  const next = { ...buffs };
-  def.apply(next);
+  if (def) {
+    const next = { ...buffs };
+    def.apply(next);
+    return next;
+  }
+  const citySkill = CITY_SKILL_BY_ID.get(id);
+  if (!citySkill) return buffs;
+  let next = { ...buffs };
+  for (const buffId of citySkill.buffIds) {
+    const part = BUFF_POOL.find(b => b.id === buffId);
+    if (part) { part.apply(next); next = { ...next }; }
+  }
   return next;
 }
 
-export function rewardOptionsFor(nodeIndex: number, cityIndex: number): RewardOption[] {
-  const start = (nodeIndex * 2 + cityIndex) % BUFF_POOL.length;
-  return [0, 1, 2].map(offset => {
-    const b = BUFF_POOL[(start + offset * 2) % BUFF_POOL.length];
-    return { id: b.id, name: b.name, description: b.description };
-  });
+export function rewardOptionsFor(
+  nodeIndex: number,
+  cityIndex: number,
+  rng: () => number = Math.random,
+): RewardOption[] {
+  return rollCitySkillChoices(cityIndex, nodeIndex, rng);
 }
 
 export interface InterruptResult {
@@ -145,7 +156,10 @@ export class Battle {
     this.chargeConsumed = false;
     this.chargeRemaining = 0;
     this.stunTicks = 0;
-    if (kind === 'boss') this.log.push(`${monster.name} 登场！留意它的蓄力大招`);
+    if (kind === 'boss') {
+      this.healPlayer(0.2);
+      this.log.push(`${monster.name} 登场！深吸一口气，恢复少量战意`);
+    }
     else this.log.push(`遭遇 ${monster.name}`);
   }
 
@@ -214,7 +228,7 @@ export class Battle {
       defenderElement: this.enemy.element,
       attackStat: this.player.stats.atk * this.buffs.atkMult,
       defenseStat: this.enemy.stats.def,
-      power: 28,
+      power: 32,
       morale: this.player.morale,
     });
     this.enemy.spirit = Math.max(0, this.enemy.spirit - dmg.damage);
@@ -265,8 +279,8 @@ export class Battle {
   }
 
   private enemyAttack(): void {
-    const power = this.currentMonster.isBoss ? 14 + this.city.difficulty * 2
-      : this.currentMonster.name === this.city.elite.name ? 13 + this.city.difficulty
+    const power = this.currentMonster.isBoss ? 8 + this.city.difficulty
+      : this.currentMonster.name === this.city.elite.name ? 11 + this.city.difficulty
       : 8 + this.city.difficulty;
     const dmg = calcDamage({
       attackerLevel: this.enemy.level,

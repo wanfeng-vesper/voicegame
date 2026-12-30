@@ -83,7 +83,7 @@ export interface DamageResult {
   superEffective: boolean;
 }
 
-/** 简化宝可梦伤害公式；不含随机数以保证数值可复现 */
+/** 简化经典六维伤害公式；不含随机数以保证数值可复现 */
 export function calcDamage(input: DamageInput): DamageResult {
   const eff = effectiveness(input.attackerElement, input.defenderElement);
   const levelFactor = (2 * input.attackerLevel) / 5 + 2;

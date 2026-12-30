@@ -16,7 +16,7 @@ export function validatePhoto(name: string, sizeBytes: number, mime?: string): P
   return { ok: true };
 }
 
-/** 取中心正方形裁剪区域，避免拉伸宠物脸 */
+/** 取中心正方形裁剪区域，避免拉伸伙伴脸 */
 export function computeSquareCrop(width: number, height: number): { sx: number; sy: number; size: number } {
   const size = Math.min(width, height);
   return { sx: Math.floor((width - size) / 2), sy: Math.floor((height - size) / 2), size };

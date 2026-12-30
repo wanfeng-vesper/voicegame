@@ -2,15 +2,17 @@ import type { CanvasLike, Platform, VoiceResult } from '../platform/types';
 import type { CityConfig, Element, EquippedSkill, PetProfile, SaveData, Species } from '../core/types';
 import { loadSave, persistSave, refreshTimers, defaultSave } from '../core/storage';
 import { CITIES, canEnterCity, completeCity } from '../core/cities';
-import { createPetProfile, updatePetSkills } from '../core/pet';
+import { createPetProfile, createDefaultPartner, DEFAULT_PARTNERS, updatePetSkills } from '../core/pet';
 import { createCircularAvatar, validatePhoto } from '../core/photo';
 import { ELEMENT_NAMES } from '../core/stats';
 import { SKILL_POOL, validateEquippedSkills, defaultEquippedSkills } from '../core/skills';
 import { Battle } from '../core/battle';
+import { CATEGORY_META } from '../core/citySkills';
 import { matchCommand, passesVolumeGate } from '../core/voice';
 import { canClaimFreeFood, canStartRun, consumeStamina, grantFood } from '../core/stamina';
 import { buildReportData, type ReportData } from '../core/report';
 import { renderReportCard } from './reportCard';
+import { drawCityScenery, drawFoodIcon } from './scenery';
 import { drawBackground, drawBar, drawButton, drawMonster, drawPet, drawText, drawWrappedText, hitButton, registerAvatarImage, roundedRect, type UIButton } from './draw';
 
 type Screen = 'home' | 'create' | 'skills' | 'codex' | 'stamina' | 'intro' | 'battle' | 'reward' | 'food' | 'defeated' | 'victory';
@@ -47,6 +49,7 @@ export class GameApp {
   private reportData: ReportData | null = null;
   private reportCanvas: CanvasLike | null = null;
   private draft: CreateDraft | null = null;
+  private selectedDefaultPartner = DEFAULT_PARTNERS[0].id;
   private skillDraft: EquippedSkill[] | null = null;
   private selectedPoolIndex = 0;
   private listening = false;
@@ -153,9 +156,14 @@ export class GameApp {
       else this.say('请先通关前一城');
       return;
     }
+    if (id.startsWith('partner:preset:')) {
+      this.selectedDefaultPartner = id.slice('partner:preset:'.length);
+      this.draft = null;
+      return;
+    }
     switch (id) {
       case 'home:play': {
-        if (!this.save.pet) { this.screen = 'create'; this.draft = this.emptyDraft(); return; }
+        if (!this.save.pet) { this.screen = 'create'; this.draft = null; return; }
         this.save = refreshTimers(this.save);
         if (!canStartRun(this.save)) { this.screen = 'stamina'; return; }
         this.save = consumeStamina(this.save);
@@ -163,9 +171,9 @@ export class GameApp {
         this.startCity(Math.min(this.save.unlockedCityIndex, CITIES.length - 1));
         return;
       }
-      case 'home:create': this.draft = this.emptyDraft(); this.screen = 'create'; return;
+      case 'home:create': this.draft = null; this.screen = 'create'; return;
       case 'home:skills':
-        if (!this.save.pet) { this.say('先创建一只宠物吧'); return; }
+        if (!this.save.pet) { this.say('先选一只伙伴吧'); return; }
         this.skillDraft = this.save.pet.skills.map(s => ({ ...s }));
         this.screen = 'skills';
         return;
@@ -196,8 +204,10 @@ export class GameApp {
       }
       case 'create:photo': await this.pickPhoto(); return;
       case 'create:name': {
-        const input = await this.platform.promptInput('给宠物起个名字', this.draft?.name ?? '小基米');
-        if (input && this.draft) this.draft.name = input.slice(0, 8);
+        const base = this.draft ?? this.customDraftFromSelected();
+        const input = await this.platform.promptInput('给伙伴起个名字', base.name);
+        if (input) base.name = input.slice(0, 8);
+        this.draft = base;
         return;
       }
       case 'create:confirm': this.confirmCreate(); return;
@@ -270,9 +280,9 @@ export class GameApp {
       if (this.battle?.queueSkill(poolId)) this.say(`已排入：${this.save.pet?.skills.find(s => s.poolId === poolId)?.name ?? ''}`, 0.8);
       else this.say('技能冷却中或当前不可释放', 1);
     }
-    if (id.startsWith('draft:species:')) { if (this.draft) this.draft.species = id.split(':')[2] as Species; }
-    if (id.startsWith('draft:element:')) { if (this.draft) this.draft.element = id.split(':')[2] as Element; }
-    if (id.startsWith('draft:acc:')) { if (this.draft) this.draft.accessoryId = id.split(':')[2]; }
+    if (id.startsWith('draft:species:')) { const d = this.draft ?? this.customDraftFromSelected(); d.species = id.split(':')[2] as Species; this.draft = d; }
+    if (id.startsWith('draft:element:')) { const d = this.draft ?? this.customDraftFromSelected(); d.element = id.split(':')[2] as Element; this.draft = d; }
+    if (id.startsWith('draft:acc:')) { const d = this.draft ?? this.customDraftFromSelected(); d.accessoryId = id.split(':')[2]; this.draft = d; }
     if (id.startsWith('pool:')) this.selectedPoolIndex = Number(id.split(':')[1]);
     if (id.startsWith('edit:skill:')) {
       const idx = Number(id.split(':')[2]);
@@ -288,6 +298,11 @@ export class GameApp {
 
   private emptyDraft(): CreateDraft {
     return { name: '小基米', species: 'cat', element: 'fluff', accessoryId: 'none', avatar: '' };
+  }
+
+  private customDraftFromSelected(): CreateDraft {
+    const p = createDefaultPartner(this.selectedDefaultPartner);
+    return { name: p.name, species: p.species, element: p.element, accessoryId: p.accessoryId, avatar: p.avatar };
   }
 
   private async pickPhoto(): Promise<void> {
@@ -306,14 +321,12 @@ export class GameApp {
   }
 
   private confirmCreate(): void {
-    if (!this.draft) return;
-    if (!this.draft.avatar) { this.say('请先上传宠物照片'); return; }
-    const pet = createPetProfile({ ...this.draft });
+    const pet = this.draft ? createPetProfile({ ...this.draft }) : createDefaultPartner(this.selectedDefaultPartner);
     this.save = { ...this.save, pet };
     this.commit();
     this.syncAvatar();
     this.screen = 'home';
-    this.say(`${pet.name} 诞生啦！`);
+    this.say(`${pet.name} 来啦，一起出发吧！`);
   }
 
   private startCity(index: number): void {
@@ -384,7 +397,8 @@ export class GameApp {
     ctx.clearRect(0, 0, this.width, this.height);
     this.buttons = [];
     const city = CITIES[this.activeCityIndex] ?? CITIES[0];
-    drawBackground(ctx, this.width, this.height, city.palette.sky, city.palette.ground);
+    drawBackground(ctx, this.width, this.height, city.palette.sky, city.palette.ground, city.palette.accent);
+    drawCityScenery(ctx, city, this.width, this.height);
     switch (this.screen) {
       case 'home': this.renderHome(); break;
       case 'create': this.renderCreate(); break;
@@ -412,19 +426,29 @@ export class GameApp {
   }
 
   private header(title: string): void {
-    drawText(this.ctx, title, this.width / 2, 48, 22, '#4a3a2c', 'center', true);
-    drawText(this.ctx, `体力 ${this.save.stamina}/${this.save.maxStamina}  ·  美食 ${this.save.dailyFreeMeals}  ·  图鉴 ${this.save.clearedCities.length}/${CITIES.length}`,
-      this.width / 2, 80, 13, '#7b634c', 'center');
+    const ctx = this.ctx;
+    ctx.fillStyle = 'rgba(32,44,56,0.86)';
+    roundedRect(ctx, 16, 20, this.width - 32, 74, 14); ctx.fill();
+    drawText(ctx, title, this.width / 2, 48, 22, '#fff7e8', 'center', true);
+    drawText(ctx, `体力 ${this.save.stamina}/${this.save.maxStamina}  ·  美食 ${this.save.dailyFreeMeals}  ·  图鉴 ${this.save.clearedCities.length}/${CITIES.length}`,
+      this.width / 2, 80, 13, '#d3e1ec', 'center');
+  }
+
+  private titleBar(text: string): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = 'rgba(32,44,56,0.86)';
+    roundedRect(ctx, 16, 18, this.width - 32, 40, 12); ctx.fill();
+    drawText(ctx, text, this.width / 2, 38, 18, '#fff7e8', 'center', true);
   }
 
   private renderHome(): void {
     const ctx = this.ctx;
-    this.header('小智的宠物城市传说');
+    this.header('小游的伙伴城市传说');
     const city = CITIES[Math.min(this.save.unlockedCityIndex, CITIES.length - 1)];
     ctx.fillStyle = 'rgba(255,255,255,0.88)';
     roundedRect(ctx, 24, 104, this.width - 48, 320, 20); ctx.fill();
-    if (this.save.pet) drawPet(ctx, this.save.pet, this.width / 2, 230, 1.15);
-    drawText(ctx, this.save.pet ? `${this.save.pet.name} · Lv.${this.save.pet.level}` : '还没有宠物，快上传照片吧',
+    if (this.save.pet) drawPet(ctx, this.save.pet, this.width / 2, 230, 0.95);
+    drawText(ctx, this.save.pet ? `${this.save.pet.name} · Lv.${this.save.pet.level}` : '还没有伙伴，先挑一个吧',
       this.width / 2, 340, 17, '#4a3a2c', 'center', true);
     drawText(ctx, `下一站：${city.name}（${city.difficulty}/${CITIES.length}）`, this.width / 2, 380, 15, '#a25f3c', 'center', true);
     ctx.fillStyle = 'rgba(255,255,255,0.78)';
@@ -435,8 +459,8 @@ export class GameApp {
     drawText(ctx, `已解锁 ${this.save.unlockedCityIndex + 1} 城 · 通关前一城解锁下一城`, this.width / 2, 530, 12, '#8a7660', 'center');
     drawText(ctx, `语音：${this.save.muteMode ? '按钮模式' : '开启'} · 广告：${this.save.adsEnabled ? '开启' : '关闭'}`, this.width / 2, 550, 12, '#8a7660', 'center');
 
-    this.addButton({ id: 'home:play', x: 55, y: 590, w: 280, h: 58, label: this.save.pet ? '出发！去下一城' : '创建我的宠物' });
-    this.addButton({ id: 'home:create', x: 40, y: 666, w: 145, h: 48, label: '上传宠物照片', color: '#8fc7b2', small: true });
+    this.addButton({ id: 'home:play', x: 55, y: 590, w: 280, h: 58, label: this.save.pet ? '出发！去下一城' : '选个伙伴出发' });
+    this.addButton({ id: 'home:create', x: 40, y: 666, w: 145, h: 48, label: '更换伙伴', color: '#8fc7b2', small: true });
     this.addButton({ id: 'home:skills', x: 205, y: 666, w: 145, h: 48, label: '技能与口令', color: '#b9a6e3', small: true });
     this.addButton({ id: 'home:codex', x: 40, y: 726, w: 145, h: 48, label: '城市图鉴', color: '#f3c677', small: true });
     this.addButton({ id: 'home:mute', x: 205, y: 726, w: 145, h: 48, label: this.save.muteMode ? '开启语音' : '静音模式', color: '#c9bfb2', small: true });
@@ -445,29 +469,54 @@ export class GameApp {
 
   private renderCreate(): void {
     const ctx = this.ctx;
-    const d = this.draft ?? this.emptyDraft();
-    this.draft = d;
-    this.header('创建你的电子宠物');
+    this.header('挑选你的伙伴');
+    ctx.fillStyle = 'rgba(32,44,56,0.72)';
+    roundedRect(ctx, 32, 90, this.width - 64, 22, 7); ctx.fill();
+    drawText(ctx, '默认伙伴一键开玩，也可以上传照片定制', this.width / 2, 101, 11, '#d3e1ec', 'center');
+    drawText(ctx, '系统默认伙伴', 30, 128, 13, '#fff7e8', 'left', true);
+    DEFAULT_PARTNERS.forEach((p, i) => {
+      const x = 24 + i * 88;
+      const y = 142;
+      const active = !this.draft && this.selectedDefaultPartner === p.id;
+      ctx.fillStyle = active ? '#fff1db' : 'rgba(255,255,255,0.82)';
+      roundedRect(ctx, x, y, 80, 72, 12); ctx.fill();
+      if (active) {
+        ctx.strokeStyle = '#ff9f68'; ctx.lineWidth = 2; ctx.stroke();
+      }
+      drawText(ctx, p.name, x + 40, y + 26, 15, '#4a3a2c', 'center', true);
+      drawText(ctx, `${ELEMENT_NAMES[p.element]}·${p.species === 'cat' ? '猫' : '狗'}`, x + 40, y + 52, 11, '#8a7660', 'center');
+      this.buttons.push({ id: `partner:preset:${p.id}`, x, y, w: 80, h: 72 });
+    });
+
+    const d = this.draft;
+    const preview = d
+      ? createPetProfile({ ...d })
+      : createDefaultPartner(this.selectedDefaultPartner);
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    roundedRect(ctx, 24, 100, this.width - 48, 290, 20); ctx.fill();
-    drawPet(ctx, { ...createPetProfile({ ...d }), avatar: d.avatar }, this.width / 2, 235, 1.05);
-    drawText(ctx, d.name, this.width / 2, 356, 18, '#4a3a2c', 'center', true);
-    this.addButton({ id: 'create:photo', x: 45, y: 410, w: 140, h: 44, label: d.avatar ? '更换照片' : '上传照片', color: '#8fc7b2', small: true });
-    this.addButton({ id: 'create:name', x: 205, y: 410, w: 140, h: 44, label: '改名字', color: '#f3c677', small: true });
-    drawText(ctx, '物种', 44, 480, 14, '#6b5a48', 'left', true);
-    this.addButton({ id: 'draft:species:cat', x: 40, y: 496, w: 145, h: 40, label: '猫猫', color: d.species === 'cat' ? '#ff9f68' : '#d8cfc2', small: true });
-    this.addButton({ id: 'draft:species:dog', x: 205, y: 496, w: 145, h: 40, label: '狗狗', color: d.species === 'dog' ? '#ff9f68' : '#d8cfc2', small: true });
-    drawText(ctx, '属性（绒→猛→巧→糯→绒）', 44, 560, 13, '#6b5a48', 'left', true);
+    roundedRect(ctx, 24, 228, this.width - 48, 176, 18); ctx.fill();
+    drawPet(ctx, preview, this.width / 2, 306, 0.62);
+    drawText(ctx, d ? `${d.name}（自定义）` : `${preview.name} · ${DEFAULT_PARTNERS.find(p => p.id === this.selectedDefaultPartner)?.tagline ?? ''}`,
+      this.width / 2, 376, 15, '#4a3a2c', 'center', true);
+
+    this.addButton({ id: 'create:photo', x: 45, y: 416, w: 140, h: 42, label: d?.avatar ? '更换照片' : '上传伙伴照片', color: '#8fc7b2', small: true });
+    this.addButton({ id: 'create:name', x: 205, y: 416, w: 140, h: 42, label: '改名字', color: '#f3c677', small: true });
+    ctx.fillStyle = 'rgba(250,244,232,0.9)';
+    roundedRect(ctx, 24, 462, this.width - 48, 242, 16); ctx.fill();
+    drawText(ctx, '自定义外形', 36, 478, 13, '#6b5a48', 'left', true);
+    drawText(ctx, '物种', 44, 496, 13, '#6b5a48', 'left', true);
+    this.addButton({ id: 'draft:species:cat', x: 40, y: 512, w: 145, h: 38, label: '猫猫', color: d?.species === 'cat' ? '#ff9f68' : '#d8cfc2', small: true });
+    this.addButton({ id: 'draft:species:dog', x: 205, y: 512, w: 145, h: 38, label: '狗狗', color: d?.species === 'dog' ? '#ff9f68' : '#d8cfc2', small: true });
+    drawText(ctx, '属性（绒→猛→巧→糯→绒）', 44, 566, 12, '#6b5a48', 'left', true);
     (['fluff', 'bold', 'sly', 'calm'] as Element[]).forEach((el, i) => {
-      this.addButton({ id: `draft:element:${el}`, x: 35 + i * 84, y: 578, w: 76, h: 40, label: ELEMENT_NAMES[el], color: d.element === el ? '#ff9f68' : '#d8cfc2', small: true });
+      this.addButton({ id: `draft:element:${el}`, x: 35 + i * 84, y: 584, w: 76, h: 36, label: ELEMENT_NAMES[el], color: d?.element === el ? '#ff9f68' : '#d8cfc2', small: true });
     });
-    drawText(ctx, '配饰', 44, 644, 14, '#6b5a48', 'left', true);
+    drawText(ctx, '配饰', 44, 638, 13, '#6b5a48', 'left', true);
     ACCESSORIES.forEach((a, i) => {
-      this.addButton({ id: `draft:acc:${a.id}`, x: 35 + i * 84, y: 662, w: 76, h: 38, label: a.name, color: d.accessoryId === a.id ? '#b9a6e3' : '#d8cfc2', small: true });
+      this.addButton({ id: `draft:acc:${a.id}`, x: 35 + i * 84, y: 656, w: 76, h: 36, label: a.name, color: d?.accessoryId === a.id ? '#b9a6e3' : '#d8cfc2', small: true });
     });
-    drawText(ctx, '照片仅在本地裁剪成头像，自动剥离 EXIF', this.width / 2, 726, 12, '#8a7660', 'center');
-    this.addButton({ id: 'create:confirm', x: 55, y: 752, w: 280, h: 54, label: '生成宠物，开始旅行' });
-    this.addButton({ id: 'nav:home', x: 145, y: 812, w: 100, h: 28, label: '返回', color: '#c9bfb2', small: true });
+    drawText(ctx, '照片仅在本地裁剪成头像，自动剥离 EXIF', this.width / 2, 718, 11, '#d3e1ec', 'center');
+    this.addButton({ id: 'create:confirm', x: 55, y: 738, w: 280, h: 52, label: d ? '生成伙伴，开始旅行' : '就选它，开始旅行' });
+    this.addButton({ id: 'nav:home', x: 145, y: 802, w: 100, h: 30, label: '返回', color: '#c9bfb2', small: true });
   }
 
   private renderSkills(): void {
@@ -535,16 +584,19 @@ export class GameApp {
   private renderIntro(): void {
     const ctx = this.ctx;
     const city = CITIES[this.activeCityIndex];
-    drawText(ctx, `第 ${city.difficulty} 城 · ${city.name}`, this.width / 2, 60, 24, '#4a3a2c', 'center', true);
+    this.titleBar(`第 ${city.difficulty} 城 · ${city.name}`);
     ctx.fillStyle = 'rgba(255,255,255,0.92)';
     roundedRect(ctx, 26, 120, this.width - 52, 210, 20); ctx.fill();
     city.legend.forEach((line, i) => {
       drawWrappedText(ctx, line, 48, 164 + i * 62, this.width - 96, 24, 16, '#5a4636', 'center');
     });
-    drawMonster(ctx, city.boss, this.width / 2, 440, 0.9);
-    drawText(ctx, `传说 Boss：${city.boss.name}`, this.width / 2, 540, 17, '#a25f3c', 'center', true);
-    drawText(ctx, `本地美食：${city.food.name}`, this.width / 2, 578, 14, '#6b5a48', 'center');
-    this.addButton({ id: 'intro:go', x: 55, y: 680, w: 280, h: 58, label: '带宠物出发！' });
+    drawMonster(ctx, city.boss, this.width / 2, 426, 0.78);
+    drawText(ctx, `传说 Boss：${city.boss.name}`, this.width / 2, 576, 17, '#ffd166', 'center', true);
+    ctx.fillStyle = 'rgba(32,44,56,0.72)';
+    roundedRect(ctx, 88, 592, 214, 36, 10); ctx.fill();
+    drawFoodIcon(ctx, city.scenery, 118, 610, 0.7);
+    drawText(ctx, `本地美食：${city.food.name}`, 142, 610, 14, '#fff7e8', 'left', true);
+    this.addButton({ id: 'intro:go', x: 55, y: 680, w: 280, h: 58, label: '带伙伴出发！' });
     this.addButton({ id: 'nav:home', x: 145, y: 760, w: 100, h: 36, label: '返回', color: '#c9bfb2', small: true });
   }
 
@@ -553,58 +605,70 @@ export class GameApp {
     const b = this.battle;
     if (!b || !this.save.pet) return;
     const city = CITIES[this.activeCityIndex];
-    drawText(ctx, `${city.name} · 节点 ${b.nodeIndex + 1}/${city.nodes.length}`, this.width / 2, 38, 17, '#4a3a2c', 'center', true);
-    drawBar(ctx, 22, 66, this.width - 44, 22, b.player.spirit / b.player.maxSpirit, '#72c696', `战意 ${b.player.spirit}/${b.player.maxSpirit}`);
-    drawBar(ctx, 22, 96, this.width - 44, 18, b.player.morale / 100, '#f5b95b', `士气 ${b.player.morale}/100`);
-    drawPet(ctx, this.save.pet, 105, 290, 1.0);
-    drawText(ctx, this.save.pet.name, 105, 375, 14, '#4a3a2c', 'center', true);
-    drawMonster(ctx, b.currentMonster, 285, 290, 0.9);
-    drawBar(ctx, 195, 392, 175, 16, b.enemy.spirit / b.enemy.maxSpirit, '#e8857a', `战意 ${b.enemy.spirit}/${b.enemy.maxSpirit}`);
-    if (b.isSuperEffectiveNow()) drawText(ctx, '属性克制！', this.width / 2, 428, 14, '#c95f3c', 'center', true);
+    this.titleBar(`${city.name} · 节点 ${b.nodeIndex + 1}/${city.nodes.length}`);
+    drawBar(ctx, 22, 70, this.width - 44, 22, b.player.spirit / b.player.maxSpirit, '#66bd8b', `战意 ${b.player.spirit}/${b.player.maxSpirit}`);
+    drawBar(ctx, 22, 98, this.width - 44, 18, b.player.morale / 100, '#e8a849', `士气 ${b.player.morale}/100`);
+    drawPet(ctx, this.save.pet, 105, 285, 0.95);
+    ctx.fillStyle = 'rgba(42,34,28,0.8)';
+    roundedRect(ctx, 56, 370, 98, 24, 8); ctx.fill();
+    drawText(ctx, this.save.pet.name, 105, 382, 13, '#fff7e8', 'center', true);
+    drawMonster(ctx, b.currentMonster, 285, 280, 0.78);
+    drawBar(ctx, 195, 400, 175, 16, b.enemy.spirit / b.enemy.maxSpirit, '#e07a6e', `战意 ${b.enemy.spirit}/${b.enemy.maxSpirit}`);
+    if (b.isSuperEffectiveNow()) drawText(ctx, '属性克制！', this.width / 2, 436, 14, '#ffd166', 'center', true);
 
-    ctx.fillStyle = 'rgba(255,255,255,0.78)';
-    roundedRect(ctx, 22, 452, this.width - 44, 92, 14); ctx.fill();
+    ctx.fillStyle = 'rgba(250,244,232,0.88)';
+    roundedRect(ctx, 22, 454, this.width - 44, 84, 14); ctx.fill();
     const recent = b.log.slice(-3);
-    recent.forEach((line, i) => drawText(ctx, line.slice(0, 28), 36, 474 + i * 26, 13, '#5a4636', 'left'));
+    recent.forEach((line, i) => drawText(ctx, line.slice(0, 28), 36, 474 + i * 24, 12, '#5a4636', 'left'));
 
     if (b.phase === 'boss_charge') {
-      ctx.fillStyle = 'rgba(209,74,58,0.95)';
-      roundedRect(ctx, 26, 558, this.width - 52, 106, 16); ctx.fill();
-      drawText(ctx, `BOSS 蓄力大招！${b.chargeSecondsLeft.toFixed(1)}s`, this.width / 2, 586, 19, '#fff', 'center', true);
+      ctx.fillStyle = 'rgba(196,66,52,0.96)';
+      roundedRect(ctx, 26, 556, this.width - 52, 106, 16); ctx.fill();
+      drawText(ctx, `BOSS 蓄力大招！${b.chargeSecondsLeft.toFixed(1)}s`, this.width / 2, 584, 19, '#fff', 'center', true);
       drawText(ctx, `喊「${this.save.pet.interruptPhrase}」或点下方按钮打断`, this.width / 2, 620, 14, '#fff3e6', 'center');
-      this.addButton({ id: 'battle:interrupt', x: 35, y: 668, w: 150, h: 52, label: '立即打断！', color: '#ffd166', textColor: '#5a4636' });
+      this.addButton({ id: 'battle:interrupt', x: 35, y: 674, w: 150, h: 52, label: '立即打断！', color: '#ffd166', textColor: '#5a4636' });
       if (!this.save.muteMode) {
-        this.addButton({ id: 'voice_interrupt', x: 205, y: 668, w: 150, h: 52, label: this.listening ? '聆听中…' : '喊口令打断', color: '#b9a6e3', small: true });
+        this.addButton({ id: 'voice_interrupt', x: 205, y: 674, w: 150, h: 52, label: this.listening ? '聆听中…' : '喊口令打断', color: '#b9a6e3', small: true });
       }
     } else {
-      if (b.easterEgg) drawText(ctx, b.easterEgg, this.width / 2, 558, 14, '#c06c48', 'center', true);
+      if (b.easterEgg) drawText(ctx, b.easterEgg, this.width / 2, 548, 13, '#ffd166', 'center', true);
       const skills = this.save.pet.skills;
       skills.forEach((s, i) => {
-        const y = 566 + i * 56;
-        this.addButton({ id: `skill:${s.poolId}`, x: 26, y, w: 215, h: 46, label: `${s.name} · 喊「${s.phrase}」`, color: '#ff9f68', small: true });
+        const y = 562 + i * 52;
+        this.addButton({ id: `skill:${s.poolId}`, x: 26, y, w: 215, h: 44, label: `${s.name} · 喊「${s.phrase}」`, color: '#f08c5a', small: true });
       });
       if (!this.save.muteMode) {
-        this.addButton({ id: 'voice', x: 252, y: 566, w: 112, h: 158, label: this.listening ? '聆听中…' : '喊口令', color: '#b9a6e3', small: true });
+        this.addButton({ id: 'voice', x: 252, y: 562, w: 112, h: 148, label: this.listening ? '聆听中…' : '喊口令', color: '#9f8bd6', small: true });
       } else {
-        drawText(ctx, '纯按钮模式', 308, 640, 13, '#7b634c', 'center');
+        drawText(ctx, '纯按钮模式', 308, 640, 13, '#d3e1ec', 'center');
       }
     }
-    drawText(ctx, `体力 ${this.save.stamina}/${this.save.maxStamina} · 语音不奖励大声，太小声会减分`, this.width / 2, 790, 11, '#8a7660', 'center');
+    drawText(ctx, '语音不奖励大声，太小声会减分', this.width / 2, 788, 10, '#d3e1ec', 'center');
   }
 
   private renderReward(): void {
     const ctx = this.ctx;
     const b = this.battle;
     if (!b) return;
-    this.header('三选一本局增益');
-    drawText(ctx, '点卡片，或喊「第一个 / 第二个 / 第三个」', this.width / 2, 122, 13, '#7b634c', 'center');
+    this.header('三选一随机主题技能');
+    ctx.fillStyle = 'rgba(32,44,56,0.72)';
+    roundedRect(ctx, 16, 106, this.width - 32, 30, 8); ctx.fill();
+    drawText(ctx, '美食 / 搞笑梗 / 抖音梗，每城随机刷新 · 可喊「第一个/第二个/第三个」',
+      this.width / 2, 121, 11, '#d3e1ec', 'center');
     b.rewardOptions.forEach((opt, i) => {
       const y = 170 + i * 150;
-      ctx.fillStyle = 'rgba(255,255,255,0.94)';
+      const meta = opt.category ? CATEGORY_META[opt.category] : null;
+      ctx.fillStyle = 'rgba(250,244,232,0.94)';
       roundedRect(ctx, 30, y, this.width - 60, 128, 18); ctx.fill();
-      drawText(ctx, `第${['一', '二', '三'][i]}个`, 54, y + 36, 15, '#a25f3c', 'left', true);
-      drawText(ctx, opt.name, 54, y + 70, 20, '#4a3a2c', 'left', true);
-      drawText(ctx, opt.description, 54, y + 102, 14, '#6b5a48', 'left');
+      if (meta) {
+        ctx.fillStyle = meta.color;
+        roundedRect(ctx, 30, y + 10, 7, 108, 4); ctx.fill();
+        roundedRect(ctx, 48, y + 14, 76, 24, 8); ctx.fill();
+        drawText(ctx, meta.label, 86, y + 26, 11, '#fffdf8', 'center', true);
+      }
+      drawText(ctx, `第${['一', '二', '三'][i]}个`, 138, y + 26, 13, '#a25f3c', 'left', true);
+      drawText(ctx, opt.name, 48, y + 70, 20, '#4a3a2c', 'left', true);
+      drawText(ctx, opt.description, 48, y + 104, 13, '#6b5a48', 'left');
       this.buttons.push({ id: `reward:${i}`, x: 30, y, w: this.width - 60, h: 128 });
     });
     if (!this.save.muteMode) {
@@ -616,12 +680,11 @@ export class GameApp {
   private renderFood(): void {
     const ctx = this.ctx;
     const city = CITIES[this.activeCityIndex];
-    drawText(ctx, `${city.name} · 美食补给`, this.width / 2, 60, 22, '#4a3a2c', 'center', true);
+    this.titleBar(`${city.name} · 美食补给`);
     ctx.fillStyle = 'rgba(255,255,255,0.92)';
     roundedRect(ctx, 30, 120, this.width - 60, 340, 22); ctx.fill();
-    ctx.fillStyle = '#ffe4b8';
-    ctx.beginPath(); ctx.ellipse(this.width / 2, 265, 92, 60, 0, 0, Math.PI * 2); ctx.fill();
-    drawText(ctx, city.food.name, this.width / 2, 265, 26, '#a25f3c', 'center', true);
+    drawFoodIcon(ctx, city.scenery, this.width / 2, 250, 2.5);
+    drawText(ctx, city.food.name, this.width / 2, 330, 22, '#a25f3c', 'center', true);
     drawText(ctx, `吃下${city.food.name}，恢复 ${Math.round(city.food.healRatio * 100)}% 战意`, this.width / 2, 375, 15, '#6b5a48', 'center');
     drawText(ctx, '补给不触发广告', this.width / 2, 412, 12, '#8a7660', 'center');
     this.addButton({ id: 'food:eat', x: 55, y: 540, w: 280, h: 56, label: '开心吃掉！' });
@@ -630,7 +693,7 @@ export class GameApp {
   private renderDefeated(): void {
     const ctx = this.ctx;
     const b = this.battle;
-    drawText(ctx, '战意耗尽了…', this.width / 2, 140, 26, '#a25f3c', 'center', true);
+    this.titleBar('战意耗尽了…');
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
     roundedRect(ctx, 30, 200, this.width - 60, 220, 20); ctx.fill();
     drawText(ctx, `在${CITIES[this.activeCityIndex].name}遇到强敌`, this.width / 2, 260, 17, '#4a3a2c', 'center', true);
@@ -645,8 +708,8 @@ export class GameApp {
   private renderVictory(): void {
     const ctx = this.ctx;
     const city = CITIES[this.activeCityIndex];
-    drawText(ctx, `通关 ${city.name}！`, this.width / 2, 52, 24, '#4a3a2c', 'center', true);
-    drawText(ctx, '城市图鉴已解锁，战报卡可以分享啦', this.width / 2, 88, 13, '#7b634c', 'center');
+    this.titleBar(`通关 ${city.name}！`);
+    drawText(ctx, '城市图鉴已解锁，战报卡可以分享啦', this.width / 2, 88, 13, '#d3e1ec', 'center');
     if (this.reportCanvas) {
       const scale = 0.72;
       const rw = 390 * scale;

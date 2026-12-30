@@ -2,7 +2,7 @@
   "name": "voice-pet-city-roguelike",
   "version": "1.0.0",
   "private": true,
-  "description": "语音控制宠物城市传说肉鸽小游戏",
+  "description": "语音控制伙伴城市传说肉鸽小游戏",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && vite build --config vite.wechat.config.ts",

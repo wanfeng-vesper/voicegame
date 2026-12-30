@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { validatePhoto, computeSquareCrop, createCircularAvatar, MAX_PHOTO_BYTES } from '../src/core/photo';
 import { effectiveness, computeStats, applyExp, calcDamage, getNature, expForLevel } from '../src/core/stats';
 import { SKILL_POOL, validateEquippedSkills, defaultEquippedSkills, getSkillDef } from '../src/core/skills';
-import { createPetProfile, updatePetSkills, withPet } from '../src/core/pet';
+import { createPetProfile, createDefaultPartner, DEFAULT_PARTNERS, updatePetSkills, withPet } from '../src/core/pet';
 import { defaultSave } from '../src/core/storage';
 
 describe('照片校验与 EXIF 剥离', () => {
@@ -41,7 +41,7 @@ describe('照片校验与 EXIF 剥离', () => {
   });
 });
 
-describe('后台宝可梦式数值', () => {
+describe('后台经典六维数值', () => {
   it('4 系循环克制', () => {
     expect(effectiveness('fluff', 'bold')).toBe(1.3);
     expect(effectiveness('bold', 'sly')).toBe(1.3);
@@ -81,7 +81,7 @@ describe('后台宝可梦式数值', () => {
   });
 });
 
-describe('梗技能装配与宠物档案', () => {
+describe('梗技能装配与伙伴档案', () => {
   it('技能池包含猫狗行为梗', () => {
     expect(SKILL_POOL.length).toBeGreaterThanOrEqual(8);
     expect(getSkillDef('scratch')?.name).toBe('抓挠');
@@ -96,7 +96,7 @@ describe('梗技能装配与宠物档案', () => {
     expect(validateEquippedSkills([ok[0], { ...ok[1], poolId: 'nope' }]).ok).toBe(false);
   });
 
-  it('创建宠物并保存自定义口令与档案', () => {
+  it('创建伙伴并保存自定义口令与档案', () => {
     const pet = createPetProfile({ name: '橘子', species: 'cat', avatar: 'data:image/png;base64,AAA', element: 'fluff' });
     const edited = updatePetSkills(pet, [
       { ...pet.skills[0], name: '喵喵拳', phrase: '喵喵拳' },
@@ -107,5 +107,22 @@ describe('梗技能装配与宠物档案', () => {
     expect(save.pet?.name).toBe('橘子');
     expect(save.pet?.skills).toHaveLength(2);
     expect(() => updatePetSkills(pet, [pet.skills[0], { ...pet.skills[0] }])).toThrow();
+  });
+
+  it('系统默认伙伴无需照片即可生成完整档案', () => {
+    expect(DEFAULT_PARTNERS.length).toBeGreaterThanOrEqual(3);
+    const ids = new Set(DEFAULT_PARTNERS.map(p => p.id));
+    expect(ids.size).toBe(DEFAULT_PARTNERS.length);
+    for (const seed of DEFAULT_PARTNERS) {
+      const partner = createDefaultPartner(seed.id);
+      expect(partner.name).toBe(seed.name);
+      expect(partner.species).toBe(seed.species);
+      expect(partner.element).toBe(seed.element);
+      expect(partner.avatar).toBe('');
+      expect(partner.natureId).toBe(seed.natureId);
+      expect(validateEquippedSkills(partner.skills).ok).toBe(true);
+      expect(partner.interruptPhrase).toBe('打断');
+    }
+    expect(createDefaultPartner('unknown').name).toBe(DEFAULT_PARTNERS[0].name);
   });
 });

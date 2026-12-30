@@ -19,7 +19,7 @@ export function renderReportCard(
   ctx.fillStyle = 'rgba(255,255,255,0.9)';
   roundedRect(ctx, 22, 22, w - 44, h - 44, 22);
   ctx.fill();
-  drawText(ctx, '小智的宠物城市传说', w / 2, 62, 20, '#7b5b3e', 'center', true);
+  drawText(ctx, '小游的伙伴城市传说', w / 2, 62, 20, '#7b5b3e', 'center', true);
   drawText(ctx, data.headline, w / 2, 102, 21, '#4a3a2c', 'center', true);
   drawPet(ctx, pet, 120, 230, 0.9);
   drawMonster(ctx, city.boss, 275, 230, 0.68);

@@ -33,6 +33,35 @@ export function createPetProfile(input: CreatePetInput): PetProfile {
   };
 }
 
+export interface DefaultPartner {
+  id: string;
+  name: string;
+  species: Species;
+  element: Element;
+  accessoryId: string;
+  natureId: string;
+  tagline: string;
+}
+
+export const DEFAULT_PARTNERS: DefaultPartner[] = [
+  { id: 'orange', name: '橘子', species: 'cat', element: 'fluff', accessoryId: 'bow', natureId: 'hearty', tagline: '爱晒太阳的橘猫' },
+  { id: 'shiba', name: '阿柴', species: 'dog', element: 'bold', accessoryId: 'scarf', natureId: 'brave', tagline: '精神满满的柴犬' },
+  { id: 'tuanzi', name: '团子', species: 'cat', element: 'sly', accessoryId: 'glasses', natureId: 'clever', tagline: '机灵的奶牛猫' },
+  { id: 'nuomi', name: '糯米', species: 'dog', element: 'calm', accessoryId: 'bow', natureId: 'gentle', tagline: '慢悠悠的小白狗' },
+];
+
+export function createDefaultPartner(id: string): PetProfile {
+  const seed = DEFAULT_PARTNERS.find(p => p.id === id) ?? DEFAULT_PARTNERS[0];
+  return createPetProfile({
+    name: seed.name,
+    species: seed.species,
+    element: seed.element,
+    avatar: '',
+    accessoryId: seed.accessoryId,
+    natureId: seed.natureId,
+  });
+}
+
 export function updatePetSkills(pet: PetProfile, skills: PetProfile['skills']): PetProfile {
   const check = validateEquippedSkills(skills);
   if (!check.ok) throw new Error(check.reason);

@@ -59,12 +59,23 @@ export interface MonsterConfig {
   interruptEasterEgg?: string;
 }
 
+export interface CityScenery {
+  /** 当地地标建筑剪影类型 */
+  landmark: 'bridge_tower' | 'garden' | 'bamboo_teahouse' | 'belltower' | 'kapok_arcade' | 'stilt_cableway' | 'onion_dome' | 'dunes_grotto';
+  /** 当地特色美食图形 */
+  foodIcon: 'bowl' | 'cake' | 'pastry' | 'steamer' | 'skewer' | 'cup';
+  foodColor: string;
+  /** 场景点缀元素 */
+  decor: 'ripple' | 'petal' | 'leaf' | 'lantern' | 'cotton' | 'fog' | 'snow' | 'sand';
+}
+
 export interface CityConfig {
   id: string;
   name: string;
   legend: string[];
   food: FoodConfig;
   palette: { sky: string; ground: string; accent: string };
+  scenery: CityScenery;
   normal: MonsterConfig[];
   elite: MonsterConfig;
   boss: MonsterConfig;

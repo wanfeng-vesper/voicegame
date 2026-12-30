@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { CanvasLike, Platform, ShareOutcome, VoiceResult } from '../src/platform/types';
 import { GameApp } from '../src/render/app';
+import { loadSave } from '../src/core/storage';
 
 function fakeCanvas(): CanvasLike {
   const ctx: any = new Proxy({}, {
@@ -78,7 +79,7 @@ async function createPet(app: GameApp, platform: FakePlatform): Promise<void> {
 }
 
 describe('端到端游玩流程', () => {
-  it('创建宠物后自动存档，重开无需重新上传照片', async () => {
+  it('创建伙伴后自动存档，重开无需重新上传照片', async () => {
     const platform = new FakePlatform();
     const app = new GameApp(platform);
     await createPet(app, platform);
@@ -132,9 +133,20 @@ describe('端到端游玩流程', () => {
     expect(app['battle']?.easterEgg).toBeTruthy();
     expect(platform.adCalls).toEqual([]);
 
-    // 打完 Boss 通关并生成战报
-    for (let i = 0; i < 400 && app['screen'] !== 'victory' && app['screen'] !== 'defeated'; i++) advance(app, 0.1);
-    expect(app['screen']).toBe('victory');
+    // 打完 Boss 通关并生成战报（打断后继续用语音喊技能）
+    for (let i = 0; i < 400 && app['screen'] !== 'victory' && app['screen'] !== 'defeated'; i++) {
+      if (i % 2 === 0 && app['battle']?.phase !== 'boss_charge') {
+        const s = [...(app['save'].pet?.skills ?? [])]
+          .reverse()
+          .find(s => (app['battle']?.['cooldowns'][s.poolId] ?? 0) === 0);
+        if (s) {
+          platform.voiceQueue.push({ text: s.phrase, rms: 0.3 });
+          await click(app, platform, 'voice');
+        }
+      }
+      advance(app, 0.1);
+    }
+    expect(app['screen'], `日志：${app['battle']?.log.slice(-8).join(' | ')}；增益：${JSON.stringify(app['battle']?.buffs)}`).toBe('victory');
     expect(app['reportData']?.cityName).toBe('杭州');
     expect(app['save'].clearedCities.map(c => c.cityId)).toContain('hangzhou');
     expect(app['save'].unlockedCityIndex).toBe(1);
@@ -221,6 +233,54 @@ describe('端到端游玩流程', () => {
     app['save'].adsEnabled = false;
     expect(platform.adCalls).toHaveLength(1);
   });
+
+  it('无需上传照片即可选用系统默认伙伴开局，并支持切换预设与照片定制', async () => {
+    const platform = new FakePlatform();
+    const app = new GameApp(platform);
+    await click(app, platform, 'home:play');
+    expect(app['screen']).toBe('create');
+    await click(app, platform, 'create:confirm');
+    expect(app['screen']).toBe('home');
+    expect(app['save'].pet?.name).toBe('橘子');
+    expect(app['save'].pet?.avatar).toBe('');
+    expect(loadSave(k => platform.readRaw(k)).pet?.name).toBe('橘子');
+
+    await click(app, platform, 'home:create');
+    await click(app, platform, 'partner:preset:tuanzi');
+    await click(app, platform, 'create:confirm');
+    expect(app['save'].pet?.name).toBe('团子');
+    expect(app['save'].pet?.element).toBe('sly');
+
+    await click(app, platform, 'home:create');
+    await click(app, platform, 'create:photo');
+    await click(app, platform, 'create:confirm');
+    expect(app['save'].pet?.avatar).toContain('data:image/png');
+  });
+
+  it('系统默认伙伴可完整通关第一城', async () => {
+    const platform = new FakePlatform();
+    const app = new GameApp(platform);
+    await click(app, platform, 'home:play');
+    await click(app, platform, 'create:confirm');
+    await click(app, platform, 'home:play');
+    await click(app, platform, 'intro:go');
+    for (let guard = 0; guard < 400; guard++) {
+      if (app['screen'] === 'battle') {
+        const skill = [...(app['save'].pet?.skills ?? [])]
+          .reverse()
+          .find(s => (app['battle']?.['cooldowns'][s.poolId] ?? 0) === 0);
+        if (app['battle']?.phase === 'boss_charge') await click(app, platform, 'battle:interrupt');
+        else {
+          if (skill && guard % 2 === 0) await click(app, platform, `skill:${skill.poolId}`);
+          advance(app, 0.2);
+        }
+      } else if (app['screen'] === 'reward') await click(app, platform, 'reward:0');
+      else if (app['screen'] === 'food') await click(app, platform, 'food:eat');
+      else break;
+    }
+    expect(app['screen'], `默认伙伴未通关，日志：${app['battle']?.log.slice(-5).join(' | ')}`).toBe('victory');
+    expect(app['reportData']?.petName).toBe('橘子');
+  }, 20000);
 
   it('固定线路跨两城：语音路径与纯按钮路径各通关杭州与苏州', async () => {
     for (const mode of ['voice', 'button'] as const) {

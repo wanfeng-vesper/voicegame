@@ -1,7 +1,7 @@
 {
   "appid": "touristappid",
   "projectname": "voice-pet-city-roguelike",
-  "description": "语音控制宠物城市传说肉鸽小游戏",
+  "description": "语音控制伙伴城市传说肉鸽小游戏",
   "compileType": "game",
   "libVersion": "3.5.0",
   "setting": {

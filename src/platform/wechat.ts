@@ -126,7 +126,7 @@ function createWechatShare(): ShareAdapter {
         wx.canvasToTempFilePath({
           canvas,
           success(res: any) {
-            wx.shareAppMessage({ title: '带我家宠物闯过城市传说！', imageUrl: res.tempFilePath });
+            wx.shareAppMessage({ title: '带我家伙伴闯过城市传说！', imageUrl: res.tempFilePath });
             resolve('success');
           },
           fail: () => resolve('unavailable'),

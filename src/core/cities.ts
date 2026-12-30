@@ -1,4 +1,4 @@
-import type { CityConfig, Element, MonsterConfig, SaveData, Stats } from './types';
+import type { CityConfig, CityScenery, Element, MonsterConfig, SaveData, Stats } from './types';
 import { BASE_STATS_BY_ELEMENT, applyExp } from './stats';
 
 function scaleStats(element: Element, factor: number): Stats {
@@ -19,6 +19,7 @@ interface CitySeed {
   legend: string[];
   food: { name: string; healRatio: number; adGrant: number };
   palette: CityConfig['palette'];
+  scenery: CityScenery;
   normal: Array<{ name: string; element: Element; color: string; accent: string }>;
   elite: { name: string; element: Element; color: string; accent: string };
   boss: { name: string; element: Element; color: string; accent: string; easterEgg: string };
@@ -32,6 +33,7 @@ const SEEDS: CitySeed[] = [
     legend: ['断桥边的小鲤鱼爱把云朵当小船。', '听说西湖底下藏着一只爱凑热闹的醋鱼精，谁路过都要被它拽去比划两下。'],
     food: { name: '西湖藕粉', healRatio: 0.35, adGrant: 1 },
     palette: { sky: '#d9f2ec', ground: '#8fd1b8', accent: '#4f9e8b' },
+    scenery: { landmark: 'bridge_tower', foodIcon: 'bowl', foodColor: '#f1e2c8', decor: 'ripple' },
     normal: [
       { name: '断桥鲤仔', element: 'bold', color: '#ffb38a', accent: '#fff2d6' },
       { name: '荷叶小蛙', element: 'sly', color: '#8ad28c', accent: '#e7ffe0' },
@@ -46,6 +48,7 @@ const SEEDS: CitySeed[] = [
     legend: ['园林里的海棠窗会偷偷把月光折成小纸船。', '廊下住着一只把评弹当呼噜打的香囊猫，路过的小家伙都得先听一段。'],
     food: { name: '桂花糖粥', healRatio: 0.35, adGrant: 1 },
     palette: { sky: '#e8e5f8', ground: '#b3c6e8', accent: '#6c7fb8' },
+    scenery: { landmark: 'garden', foodIcon: 'bowl', foodColor: '#f3d99a', decor: 'petal' },
     normal: [
       { name: '窗花小雀', element: 'sly', color: '#a7b8e8', accent: '#f3f1ff' },
       { name: '青石苔团', element: 'calm', color: '#9cc7a8', accent: '#e8f7e5' },
@@ -60,6 +63,7 @@ const SEEDS: CitySeed[] = [
     legend: ['竹叶上的露珠会在夜里滚成小小的茶团子。', '老茶铺里有一只盖碗茶灵，谁把茶盖碰响三下，它就邀请谁比试一套舒展拳。'],
     food: { name: '红糖糍粑', healRatio: 0.36, adGrant: 1 },
     palette: { sky: '#e6f2d8', ground: '#a6cf8e', accent: '#5f8f52' },
+    scenery: { landmark: 'bamboo_teahouse', foodIcon: 'cake', foodColor: '#c97843', decor: 'leaf' },
     normal: [
       { name: '竹叶团子', element: 'calm', color: '#9bd18a', accent: '#eeffdf' },
       { name: '盖碗小茶灵', element: 'sly', color: '#e8d9a0', accent: '#fffbe8' },
@@ -74,6 +78,7 @@ const SEEDS: CitySeed[] = [
     legend: ['城墙上挂满灯笼的夜里，灯影会自己排成小队散步。', '钟楼屋檐下住着一只守夜猫，专门检验来客有没有好好喊出自己的招式。'],
     food: { name: '肉夹馍', healRatio: 0.38, adGrant: 1 },
     palette: { sky: '#ffe8cf', ground: '#d9a87c', accent: '#a25f3c' },
+    scenery: { landmark: 'belltower', foodIcon: 'pastry', foodColor: '#d9a166', decor: 'lantern' },
     normal: [
       { name: '灯影小兽', element: 'sly', color: '#f5b365', accent: '#fff3d6' },
       { name: '城墙砖团', element: 'calm', color: '#c69f7c', accent: '#f6e5ce' },
@@ -88,6 +93,7 @@ const SEEDS: CitySeed[] = [
     legend: ['木棉树把落下的花絮编成软软的小云朵。', '五羊谷里流传着一个约定：把早茶点心生平分给朋友，就会收到一整年的好胃口。'],
     food: { name: '虾饺', healRatio: 0.4, adGrant: 1 },
     palette: { sky: '#dff3f7', ground: '#9ed3c1', accent: '#4a9a8c' },
+    scenery: { landmark: 'kapok_arcade', foodIcon: 'steamer', foodColor: '#f7d9b8', decor: 'cotton' },
     normal: [
       { name: '虾饺仔', element: 'fluff', color: '#ffcbb6', accent: '#fff7ef' },
       { name: '木棉小雀', element: 'bold', color: '#ef8c77', accent: '#ffe6d9' },
@@ -102,6 +108,7 @@ const SEEDS: CitySeed[] = [
     legend: ['山城的石阶在雾里一节一节往上长，像给小爪子搭的梯子。', '夜灯亮起时，索道下的云朵会变成软乎乎的看台，专看谁爬坡最起劲。'],
     food: { name: '小汤圆', healRatio: 0.4, adGrant: 1 },
     palette: { sky: '#e3e3f0', ground: '#b7b0c9', accent: '#6b5f85' },
+    scenery: { landmark: 'stilt_cableway', foodIcon: 'bowl', foodColor: '#f6efe6', decor: 'fog' },
     normal: [
       { name: '石阶团子', element: 'calm', color: '#b0a7c4', accent: '#f0eaff' },
       { name: '索道云雀', element: 'sly', color: '#9fc4e0', accent: '#eaf7ff' },
@@ -116,6 +123,7 @@ const SEEDS: CitySeed[] = [
     legend: ['雪花落在屋檐上，会堆出圆滚滚的小熊形状。', '松花江的冰灯每到夜里就轻轻叮当一声，约好和来访的小家伙比个轻盈。'],
     food: { name: '冰糖葫芦', healRatio: 0.42, adGrant: 1 },
     palette: { sky: '#dbeefa', ground: '#cfe6f4', accent: '#5b92bd' },
+    scenery: { landmark: 'onion_dome', foodIcon: 'skewer', foodColor: '#d84f4f', decor: 'snow' },
     normal: [
       { name: '雪雕小熊', element: 'calm', color: '#dbe9f7', accent: '#ffffff' },
       { name: '冰灯小狐', element: 'sly', color: '#a4d4f0', accent: '#f0fbff' },
@@ -130,6 +138,7 @@ const SEEDS: CitySeed[] = [
     legend: ['沙丘在夕阳下像一叠温热的书页，风一吹就翻过一页。', '月牙泉边的小沙灵把彩色石子摆成壁画花样，等路过的伙伴一起补上最后一笔。'],
     food: { name: '杏皮水', healRatio: 0.45, adGrant: 1 },
     palette: { sky: '#ffe3bd', ground: '#e6bd85', accent: '#b06f40' },
+    scenery: { landmark: 'dunes_grotto', foodIcon: 'cup', foodColor: '#e6a64e', decor: 'sand' },
     normal: [
       { name: '沙铃小驼', element: 'calm', color: '#e5bd87', accent: '#fff1d8' },
       { name: '彩石小鹿', element: 'sly', color: '#e8a27c', accent: '#fff0dc' },
@@ -170,6 +179,7 @@ export const CITIES: CityConfig[] = SEEDS.map((seed, index) => {
     legend: seed.legend,
     food: seed.food,
     palette: seed.palette,
+    scenery: seed.scenery,
     normal: seed.normal.map(n => makeMonster(n, level, normalScale)),
     elite: makeMonster(seed.elite, level + 1, eliteScale),
     boss: makeMonster(seed.boss, level + 2, bossScale, {
@@ -193,7 +203,7 @@ export function canEnterCity(save: SaveData, cityIndex: number): boolean {
   return cityIndex >= 0 && cityIndex < CITIES.length && cityIndex <= save.unlockedCityIndex;
 }
 
-/** 通关某城：解锁下一城、写入图鉴、按城市难度给宠物经验 */
+/** 通关某城：解锁下一城、写入图鉴、按城市难度给伙伴经验 */
 export function completeCity(save: SaveData, cityIndex: number, now = Date.now()): SaveData {
   const city = CITIES[cityIndex];
   if (!city) return save;

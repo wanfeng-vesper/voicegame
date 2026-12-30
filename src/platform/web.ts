@@ -130,10 +130,10 @@ function createWebShare(): ShareAdapter {
         const blob: Blob | null = await new Promise(res => (canvas as HTMLCanvasElement).toBlob?.(res, 'image/png') ?? res(null));
         if (blob && nav.canShare?.({ files: [new File([blob], 'report.png', { type: 'image/png' })] })) {
           const file = new File([blob], 'report.png', { type: 'image/png' });
-          await nav.share({ files: [file], title: '小智的宠物城市传说' });
+          await nav.share({ files: [file], title: '小游的伙伴城市传说' });
           return 'success';
         }
-        await nav.share({ title: '小智的宠物城市传说', text: '带我家宠物闯过城市传说！' });
+        await nav.share({ title: '小游的伙伴城市传说', text: '带我家伙伴闯过城市传说！' });
         return 'success';
       } catch (err: any) {
         if (err?.name === 'AbortError') return 'cancel';
